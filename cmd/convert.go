@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/bestnite/sub2sing-box/common"
 	"github.com/bestnite/sub2sing-box/model"
@@ -26,6 +27,8 @@ var (
 	config        string
 	groupRules    string
 	userAgent     string
+	headerValues  []string
+	headers       = make(map[string]string)
 )
 
 func init() {
@@ -42,6 +45,13 @@ func init() {
 	convertCmd.Flags().StringVarP(&config, "config", "c", "", "configuration file path")
 	convertCmd.Flags().StringVarP(&groupRules, "group-rules", "R", "", "group rules")
 	convertCmd.Flags().StringVarP(&userAgent, "user-agent", "u", "", "custom User-Agent for fetching subscriptions and remote templates")
+	convertCmd.Flags().StringArrayVarP(
+		&headerValues,
+		"header",
+		"H",
+		make([]string, 0),
+		"extra HTTP header for fetching subscriptions and remote templates, e.g. -H 'Referer: https://example.com/'",
+	)
 	RootCmd.AddCommand(convertCmd)
 }
 
@@ -57,9 +67,15 @@ func convertRun(cmd *cobra.Command, args []string) {
 		fmt.Println("Error:", err)
 		os.Exit(1)
 	}
+	flagHeaders, err := parseHeaderFlags(headerValues)
+	if err != nil {
+		fmt.Println("Error:", err)
+		os.Exit(1)
+	}
+	headers = mergeHeaderMaps(headers, flagHeaders)
 	groupRulesMap := make(map[string][]string)
 	if groupRules != "" {
-		err := json.Unmarshal([]byte(groupRules), &groupRulesMap)
+		err = json.Unmarshal([]byte(groupRules), &groupRulesMap)
 		if err != nil {
 			fmt.Println("Error parsing group rules:", err)
 			os.Exit(1)
@@ -77,6 +93,7 @@ func convertRun(cmd *cobra.Command, args []string) {
 		sortType,
 		groupRulesMap,
 		userAgent,
+		headers,
 	)
 	if err != nil {
 		fmt.Println("Conversion error:", err)
@@ -159,4 +176,34 @@ func mergeConfig(cfg model.ConvertRequest) {
 	if userAgent == "" {
 		userAgent = cfg.UserAgent
 	}
+	for key, value := range cfg.Headers {
+		headers[key] = value
+	}
+}
+
+// parseHeaderFlags 把 -H 'Key: Value' 形式的参数解析成 header 表。
+// 只按第一个冒号切分，值里可以继续带冒号和逗号（Referer、Cookie 都会带）。
+func parseHeaderFlags(values []string) (map[string]string, error) {
+	result := make(map[string]string, len(values))
+	for _, value := range values {
+		key, headerValue, found := strings.Cut(value, ":")
+		key = strings.TrimSpace(key)
+		if !found || key == "" {
+			return nil, fmt.Errorf("invalid header %q, want 'Key: Value'", value)
+		}
+		result[key] = strings.TrimSpace(headerValue)
+	}
+	return result, nil
+}
+
+// mergeHeaderMaps 把命令行 header 合并到配置 header 上，同名键以命令行为准。
+func mergeHeaderMaps(base, override map[string]string) map[string]string {
+	result := make(map[string]string, len(base)+len(override))
+	for key, value := range base {
+		result[key] = value
+	}
+	for key, value := range override {
+		result[key] = value
+	}
+	return result
 }

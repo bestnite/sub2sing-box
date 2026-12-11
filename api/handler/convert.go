@@ -60,6 +60,7 @@ func Convert(c *gin.Context) {
 		data.SortType,
 		groupRules,
 		data.UserAgent,
+		data.Headers,
 	)
 	if err != nil {
 		c.JSON(400, gin.H{

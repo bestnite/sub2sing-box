@@ -2,6 +2,8 @@ package common
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -46,6 +48,7 @@ func convertLinksWithTemplate(t *testing.T, links []string, template string) str
 		"asc",
 		nil,
 		"",
+		nil,
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -235,6 +238,7 @@ func TestConvertUnsupportedProxyError(t *testing.T) {
 		"asc",
 		nil,
 		"",
+		nil,
 	)
 	if err == nil {
 		t.Fatal("expected an error for ssr:// link")
@@ -291,4 +295,88 @@ func parseOutbounds(t *testing.T, result string) []map[string]any {
 		t.Fatalf("invalid output %q: %v", result, err)
 	}
 	return outbounds
+}
+
+// 模板地址被反爬/鉴权拦下时，报错必须说明是取模板失败、状态码和响应内容，
+// 而不是把 403 的纯文本送去 JSON 解析后的 "invalid character ... row 1, column 1"。
+func TestConvertReportsTemplateFetchFailure(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte("Automated scraping is not allowed."))
+	}))
+	defer server.Close()
+
+	_, err := Convert(
+		nil,
+		[]string{"trojan://pass@1.2.3.4:443#US 01"},
+		server.URL+"/template.json",
+		"",
+		nil,
+		false,
+		"selector",
+		"tag",
+		"asc",
+		nil,
+		"",
+		nil,
+	)
+	if err == nil {
+		t.Fatal("Convert() error = nil, want template fetch error")
+	}
+	for _, want := range []string{"fetching template", "403 Forbidden", "Automated scraping is not allowed."} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("Convert() error = %q, want it to contain %q", err, want)
+		}
+	}
+	if strings.Contains(err.Error(), "looking for beginning of value") {
+		t.Errorf("Convert() error = %q, want the fetch error instead of a JSON syntax error", err)
+	}
+}
+
+// 受保护的源站需要 Referer/Authorization：配置里的 headers 要真的发出去。
+func TestConvertSendsConfiguredTemplateHeaders(t *testing.T) {
+	template := `{
+  "outbounds": [
+    { "type": "selector", "tag": "default", "outbounds": ["<all-proxy-tags>", "direct"] },
+    { "type": "direct", "tag": "direct" }
+  ]
+}`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Referer") != "https://git.example.com/owner/repo" {
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte("Automated scraping is not allowed."))
+			return
+		}
+		_, _ = w.Write([]byte(template))
+	}))
+	defer server.Close()
+
+	convert := func(headers map[string]string) (string, error) {
+		return Convert(
+			nil,
+			[]string{"trojan://pass@1.2.3.4:443#US 01"},
+			server.URL+"/template.json",
+			"",
+			nil,
+			false,
+			"selector",
+			"tag",
+			"asc",
+			nil,
+			"",
+			headers,
+		)
+	}
+
+	if _, err := convert(nil); err == nil {
+		t.Fatal("Convert() without headers = nil error, want 403")
+	}
+
+	result, err := convert(map[string]string{"Referer": "https://git.example.com/owner/repo"})
+	if err != nil {
+		t.Fatalf("Convert() with Referer error = %v", err)
+	}
+	if !strings.Contains(result, `"US 01"`) {
+		t.Errorf("proxy missing from output: %s", result)
+	}
 }

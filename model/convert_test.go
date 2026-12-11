@@ -49,3 +49,15 @@ func TestParseConvertRequestRejectsUnknownKey(t *testing.T) {
 		}
 	}
 }
+
+func TestParseConvertRequestReadsHeaders(t *testing.T) {
+	data := []byte(`{"headers": {"Referer": "https://example.com/owner/repo"}}`)
+
+	cfg, err := ParseConvertRequest(data)
+	if err != nil {
+		t.Fatalf("ParseConvertRequest() error = %v", err)
+	}
+	if cfg.Headers["Referer"] != "https://example.com/owner/repo" {
+		t.Fatalf("Headers = %v, want Referer entry", cfg.Headers)
+	}
+}

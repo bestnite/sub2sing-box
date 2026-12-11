@@ -21,7 +21,8 @@
   "sort": "tag",
   "sort-type": "asc",
   "output": "./config.json",
-  "user-agent": "自定义 User-Agent"
+  "user-agent": "自定义 User-Agent",
+  "headers": { "Referer": "https://example.com/" }
 }
 ```
 
@@ -39,6 +40,8 @@ sub2sing-box convert -c ./sub2sing-box.json
 - `sort` 只接受 `tag`（按分组名排序）或 `num`（按分组内节点数量排序），其他值会被当作 `tag`。
 - 配置键名是严格的：拼错或写了未知的键会直接报错，不会被静默忽略（`/convert` 接口的 `data` 同样适用）。
 - 配置解析、分组规则或转换出错时以退出码 `1` 结束，并且不会写出半成品配置文件。
+- `headers` 是抓订阅和远程模板时额外附带的请求头。命令行里的 `-H 'Key: Value'`（可重复）与之等效，同名键以命令行为准；源站要求 `Referer`、或私有仓库 raw 地址需要 `Authorization` 时用它。
+- 抓订阅或远程模板返回非 2xx 时直接报错并退出 `1`，错误里包含地址（`token` 一类查询参数会打码）、状态码和响应片段。
 
 ## 模板
 
