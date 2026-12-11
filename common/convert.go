@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -44,6 +45,7 @@ func Convert(
 	sortType string,
 	groupRules map[string][]string,
 	userAgent string,
+	headers map[string]string,
 ) (string, error) {
 	result := ""
 	var err error
@@ -52,7 +54,8 @@ func Convert(
 		groupType = C.TypeSelector
 	}
 
-	outbounds, err := ConvertSubscriptionsToSProxy(subscriptions, userAgent)
+	fetchHeader := util.HeaderFromMap(headers)
+	outbounds, err := ConvertSubscriptionsToSProxy(subscriptions, userAgent, fetchHeader)
 	if err != nil {
 		return "", err
 	}
@@ -119,7 +122,7 @@ func Convert(
 		outbounds = AddCountryGroup(outbounds, groupType, sortKey, sortType, groupRules)
 	}
 	if templatePath != "" {
-		templateData, err := ReadTemplate(templatePath, userAgent)
+		templateData, err := ReadTemplate(templatePath, userAgent, fetchHeader)
 		if err != nil {
 			return "", err
 		}
@@ -238,14 +241,14 @@ func AddCountryGroup(proxies []model.Outbound, groupType string, sortKey string,
 	return append(proxies, groups...)
 }
 
-func ReadTemplate(template string, userAgent string) (string, error) {
+func ReadTemplate(template string, userAgent string, header http.Header) (string, error) {
 	var data string
 	var err error
 	isNetworkFile, _ := regexp.MatchString(`^https?://`, template)
 	if isNetworkFile {
-		data, err = util.Fetch(template, 3, userAgent)
+		data, err = util.Fetch(template, 3, userAgent, header)
 		if err != nil {
-			return "", err
+			return "", fmt.Errorf("fetching template: %w", err)
 		}
 		return data, nil
 	} else {
@@ -345,13 +348,13 @@ func ConvertCProxyToSProxy(proxy string) (model.Outbound, error) {
 	return model.Outbound{}, errors.New("unknown proxy format")
 }
 
-func ConvertSubscriptionsToSProxy(urls []string, userAgent string) ([]model.Outbound, error) {
+func ConvertSubscriptionsToSProxy(urls []string, userAgent string, header http.Header) ([]model.Outbound, error) {
 	proxyList := make([]model.Outbound, 0)
 	unsupportedLinks := make(map[string]int)
 	for _, url := range urls {
-		data, err := util.Fetch(url, 3, userAgent)
+		data, err := util.Fetch(url, 3, userAgent, header)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("fetching subscription: %w", err)
 		}
 		proxy := data
 		if !strings.Contains(data, "://") {

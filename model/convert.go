@@ -18,6 +18,9 @@ type ConvertRequest struct {
 	Output        string            `json:"output"`
 	GroupRules    string            `form:"group-rules" json:"group-rules"`
 	UserAgent     string            `form:"user-agent" json:"user-agent"`
+	// Headers 是抓订阅和远程模板时额外附带的请求头，例如某些源站要求 Referer
+	// 或私有仓库 raw 地址需要 Authorization。
+	Headers map[string]string `form:"headers" json:"headers"`
 }
 
 // ParseConvertRequest decodes a convert request.

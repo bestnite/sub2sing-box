@@ -60,3 +60,64 @@ func TestLoadConfigFailsOnUnknownKey(t *testing.T) {
 		t.Fatalf("subscriptions = %v, want empty on error", subscriptions)
 	}
 }
+
+func TestLoadConfigMergesHeaders(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "sub2sing-box.json")
+	content := `{
+		"template": "https://example.com/template.json",
+		"headers": { "Referer": "https://example.com/owner/repo" }
+	}`
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+
+	origConfig, origHeaders := config, headers
+	defer func() {
+		config, headers = origConfig, origHeaders
+	}()
+
+	config, headers = path, make(map[string]string)
+	if err := loadConfig(); err != nil {
+		t.Fatalf("loadConfig() error = %v", err)
+	}
+	if got := headers["Referer"]; got != "https://example.com/owner/repo" {
+		t.Fatalf("headers = %v, want Referer from config", headers)
+	}
+}
+
+func TestParseHeaderFlags(t *testing.T) {
+	got, err := parseHeaderFlags([]string{
+		"Referer: https://git.example.com/owner/repo",
+		"Authorization: token abc:def",
+	})
+	if err != nil {
+		t.Fatalf("parseHeaderFlags() error = %v", err)
+	}
+	if got["Referer"] != "https://git.example.com/owner/repo" {
+		t.Errorf("Referer = %q", got["Referer"])
+	}
+	// 值里可以继续带冒号：Cookie、Authorization 都会带。
+	if got["Authorization"] != "token abc:def" {
+		t.Errorf("Authorization = %q", got["Authorization"])
+	}
+
+	for _, invalid := range [][]string{{"no-colon"}, {": value"}} {
+		if _, err := parseHeaderFlags(invalid); err == nil {
+			t.Errorf("parseHeaderFlags(%v) error = nil, want error", invalid)
+		}
+	}
+}
+
+func TestMergeHeaderMapsPrefersFlagValue(t *testing.T) {
+	merged := mergeHeaderMaps(
+		map[string]string{"Referer": "config", "X-From-Config": "1"},
+		map[string]string{"Referer": "flag"},
+	)
+	if merged["Referer"] != "flag" {
+		t.Errorf("Referer = %q, want flag value", merged["Referer"])
+	}
+	if merged["X-From-Config"] != "1" {
+		t.Errorf("config header dropped: %v", merged)
+	}
+}
